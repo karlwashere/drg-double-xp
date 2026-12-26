@@ -2,13 +2,13 @@ name: Pages
 
 # Updates the data, then (re)deploys the static site to GitHub Pages:
 #   - on every change of the main branch;
-#   - every hour (upcoming missions can change);
+#   - every hour (upcoming missions can change) — paused while doublexp.net is down;
 #   - on demand (Actions tab > Pages > Run workflow).
 on:
   push:
     branches: [main]
-  schedule:
-    - cron: "7 * * * *"
+  # schedule:
+  #   - cron: "7 * * * *"
   workflow_dispatch:
 
 permissions:
