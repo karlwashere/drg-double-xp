@@ -2,12 +2,13 @@
 // that tools/build_static.py generates at every data update:
 //   data/index.json             months available, filter values, archive bounds;
 //   data/missions-YYYY-MM.json  the missions of one month, in a compact form (see month_file there).
-// Months are loaded on demand: the upcoming missions only need one or two, the history needs them all.
+// Months are loaded on demand: the upcoming missions only need one or two, the history needs all the past ones.
 // The pages see no difference: common.js calls readStatic() instead of fetch('api/...').
 (function () {
   const PER_PAGE = 50;
   const MATCHES_PER_PAGE = 200;
   const DAY_MS = 86400 * 1000;
+  const SEASON_DAYS = 14; // see recentSeason()
   const SLOT_MS = 30 * 60 * 1000; // a mission stays available for 30 min
   const VALIDITY_MS = 5 * 60 * 1000; // the index is not downloaded again more than once every 5 min
   const NO_MUTATOR = 'none';
@@ -53,11 +54,6 @@
     const first = iso(new Date(fromMs)).slice(0, 7);
     const last = iso(new Date(toMs)).slice(0, 7);
     return Promise.all(list.map((m) => m.month).filter((m) => m >= first && m <= last).map(loadMonth));
-  }
-
-  async function allMonths() {
-    const { months: list } = await loadIndex();
-    return Promise.all(list.map((m) => loadMonth(m.month)));
   }
 
   function iso(date) {
@@ -179,6 +175,7 @@
     const after = Math.max(Date.now() - SLOT_MS, cursor === null ? -Infinity : cursor);
     const { months: list } = await loadIndex();
     const first = iso(new Date(after)).slice(0, 7);
+    if (cursor === null) list.filter((m) => m.month >= first).forEach((m) => loadMonth(m.month).catch(() => {}));
     const missions = [];
     let total = 0;
     let last = null; // start of the page's last mission
@@ -204,35 +201,42 @@
     return { total: cursor === null ? total : null, missions, after: more ? iso(new Date(last)) : null };
   }
 
-  // Like current_season() in api.py: the forced season, otherwise the most recent season found
-  // in the missions of the last two days (of the last two known days once the forecast has ended)
-  // and the upcoming ones.
-  async function currentSeason(known) {
-    const forced = (window.DRG_CONFIG || {}).currentSeason;
-    if (forced) return forced;
-    const since = Math.min(Date.now(), Date.parse(known) || Infinity) - 2 * DAY_MS;
+  // Like recent_season() in api.py: the most recent season of the missions known up to a given time,
+  // over the two days before now, or before the last of these missions when it is older.
+  async function recentSeason(until, archiveSince) {
+    const loaded = await monthsBetween(Math.min(until, Date.now()) - 2 * DAY_MS, until);
+    const rowsOf = (list) => list.flatMap((month) => month.rows
+      .filter((r) => startMs(month, r) <= until).map((r) => ({ month, r, t: startMs(month, r) })));
+    let rows = rowsOf(loaded);
+    if (!rows.length) rows = rowsOf(await monthsBetween(Date.parse(archiveSince), until));
+    const last = rows.reduce((max, { t }) => Math.max(max, t), -Infinity);
+    const since = Math.min(Date.now(), last) - 2 * DAY_MS;
     let best = -1;
-    for (const month of await monthsBetween(since, Date.parse(known) || since)) {
-      for (const r of month.rows) {
-        if (startMs(month, r) < since) continue;
-        for (const s of r[SEASONS]) {
-          const name = month.dictionaries.season[s];
-          if (/^s\d+$/.test(name)) best = Math.max(best, Number(name.slice(1)));
-        }
+    for (const { month, r, t } of rows) {
+      if (t < since) continue;
+      for (const s of r[SEASONS]) {
+        const name = month.dictionaries.season[s];
+        if (/^s\d+$/.test(name)) best = Math.max(best, Number(name.slice(1)));
       }
     }
-    return best >= 0 ? `s${best}` : 's0';
+    return best >= 0 ? `s${best}` : null;
   }
 
-  async function filters() {
+  async function filters(params) {
     const i = await loadIndex();
+    const forced = (window.DRG_CONFIG || {}).currentSeason;
+    const now = Date.now();
+    const current = forced || await recentSeason(now + SEASON_DAYS * DAY_MS, i.archive_since) || 's0';
     return {
       missions: i.missions,
       biomes: i.biomes,
       mutators: i.mutators,
       warnings: i.warnings,
       seasons: i.seasons,
-      current_season: await currentSeason(i.known_until),
+      current_season: current,
+      // Only the history needs it: the other page does not have to load the past months.
+      archive_season: params.archive
+        ? forced || await recentSeason(now - SEASON_DAYS * DAY_MS, i.archive_since) || current : undefined,
       archive_since: i.archive_since,
       known_until: i.known_until,
     };
@@ -242,7 +246,10 @@
     const now = Date.now();
     const period = params.period || 'past';
     const page = Math.max(1, integer(params.page, 1));
-    const loaded = await allMonths();
+    const { archive_since: first, known_until: last } = await loadIndex();
+    // Only the months of the period: the forecast can be much larger than the archive.
+    const loaded = await monthsBetween(
+      period === 'upcoming' ? now : Date.parse(first), period === 'past' ? now : Date.parse(last));
 
     // The matching rows; their rank (n) in the overall order breaks ties like the database's id does.
     const found = [];

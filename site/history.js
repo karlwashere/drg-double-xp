@@ -56,8 +56,9 @@ async function search(more = false) {
 
 async function start() {
   try {
-    const f = await readApi('api/filters');
-    currentSeason = f.current_season;
+    const f = await readApi('api/filters?archive=1');
+    // Just after a season starts, the archive hardly has any of its missions: keep the previous one.
+    currentSeason = f.archive_season || f.current_season;
     fillFilters(form, f);
   } catch (e) {
     resultsZone.innerHTML = '<p class="empty">Couldn\'t load filters. Please try again in a moment.</p>';

@@ -409,6 +409,10 @@ class Api(unittest.TestCase):
         db.close()
         self.assertEqual(api.filters({})["current_season"], "s6")
 
+    def test_history_keeps_the_season_of_the_archive(self):
+        value = api.filters({})
+        self.assertEqual((value["current_season"], value["archive_season"]), ("s7", "s6"))
+
     def test_forced_current_season(self):
         with mock.patch.object(api, "FORCED_SEASON", "s6"):
             self.assertEqual(api.filters({})["current_season"], "s6")

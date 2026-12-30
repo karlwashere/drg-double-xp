@@ -23,9 +23,10 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
 DB_PATH = os.environ.get("DRG_DB", "/data/drg.db")
-# Forced current season; when empty it is deduced from the data (see current_season).
+# Forced current season; when empty it is deduced from the data (see recent_season).
 FORCED_SEASON = os.environ.get("DRG_CURRENT_SEASON", "")
 SLOT_DURATION = timedelta(minutes=30)
+SEASON_MARGIN = timedelta(days=14)  # see filters()
 PER_PAGE = 50
 MATCHES_PER_PAGE = 200
 NO_MUTATOR = NO_WARNING = "none"
@@ -147,18 +148,21 @@ def matches(params):
     return {"total": total, "missions": missions, "after": missions[-1]["start"] if more else None}
 
 
-def current_season(db):
-    """Most recent season found in the missions of the last two days (of the last two known days once
-    the forecast has ended) and the upcoming ones."""
+def recent_season(db, until):
+    """Most recent season of the missions known up to a given time, over the two days before now, or
+    before the last of these missions when it is older. None without any mission."""
     if FORCED_SEASON:
         return FORCED_SEASON
-    now = iso(datetime.now(timezone.utc))
-    last = min(now, db.execute("SELECT MAX(start) FROM missions").fetchone()[0] or now)
+    last = db.execute("SELECT MAX(start) FROM missions WHERE start <= ?", (iso(until),)).fetchone()[0]
+    if not last:
+        return None
+    last = min(iso(datetime.now(timezone.utc)), last)
     since = iso(datetime.strptime(last, "%Y-%m-%dT%H:%M:%SZ") - timedelta(days=2))
     seasons = [r[0] for r in db.execute(
-        "SELECT DISTINCT j.value FROM missions, json_each(missions.seasons) j WHERE start >= ?", (since,))]
+        "SELECT DISTINCT j.value FROM missions, json_each(missions.seasons) j WHERE start BETWEEN ? AND ?",
+        (since, iso(until)))]
     seasons = [s for s in seasons if s[1:].isdigit()]
-    return max(seasons, key=lambda s: int(s[1:]), default="s0")
+    return max(seasons, key=lambda s: int(s[1:]), default=None)
 
 
 _filters_cache = {"at": 0.0, "value": None}
@@ -177,9 +181,12 @@ def filters(_params):
         seasons = [r[0] for r in db.execute(
             "SELECT DISTINCT j.value FROM (SELECT DISTINCT seasons FROM missions) s, json_each(s.seasons) j ORDER BY 1")]
         first, last = db.execute("SELECT MIN(start), MAX(start) FROM missions").fetchone()
-        season = current_season(db)
+        now = datetime.now(timezone.utc)
+        season = recent_season(db, now + SEASON_MARGIN) or "s0"
+        # Default of the history: just after a season starts, the archive hardly has any of its missions.
+        archive_season = recent_season(db, now - SEASON_MARGIN) or season
     value = {"missions": missions, "biomes": biomes, "mutators": mutators, "warnings": warnings, "seasons": seasons,
-             "current_season": season, "archive_since": first, "known_until": last}
+             "current_season": season, "archive_season": archive_season, "archive_since": first, "known_until": last}
     _filters_cache.update(at=time.monotonic(), value=value)
     return value
 

@@ -8,7 +8,7 @@ A small website that shows the **missions of [Deep Rock Galactic](https://www.de
 | --- | --- |
 | ![Upcoming missions](screenshots/home.png) | ![Mission history](screenshots/history.png) |
 
-> Fan site, not affiliated with Ghost Ship Games. *Deep Rock Galactic* and its content are the property of Ghost Ship Games. Mission data comes from [doublexp.net](https://doublexp.net).
+> Fan site, not affiliated with Ghost Ship Games. *Deep Rock Galactic* and its content are the property of Ghost Ship Games. Mission data until 20 December 2026 comes from [doublexp.net](https://doublexp.net); the later missions are precomputed forecasts, which a game update may change.
 
 ---
 
@@ -23,7 +23,7 @@ A small website that shows the **missions of [Deep Rock Galactic](https://www.de
 
 ## Features
 
-- **Upcoming**: the **next mission matching your filters** (a Double XP mission by default), with a countdown (or *Live now* and when it ends), then the **timeline of the live and upcoming missions**, 24 hours at a time: *Load one more day* extends it, up to the end of the known forecast (14 days). Long lists are shown 100 missions at a time (*Show more missions*). All times are shown in **your device's time zone**.
+- **Upcoming**: the **next mission matching your filters** (a Double XP mission by default), with a countdown (or *Live now* and when it ends), then the **timeline of the live and upcoming missions**, 24 hours at a time: *Load one more day* extends it, up to 14 days. Long lists are shown 100 missions at a time (*Show more missions*). All times are shown in **your device's time zone**.
 - **Date picker**: shows the missions of any **UTC day** of the known forecast, with *Back to live* to return to the current missions.
 - **Find all missions**: lists **every match of your filters** from now to the end of the known forecast, with their number. The list grows as you scroll.
 - **History**: every past mission archived since 2026-05-08 (over 1,200 a day, all mutators), newest first, with a *Show more* button (50 per page).
@@ -130,6 +130,6 @@ Changing the clock can affect online services and other software. Use it at your
 
 ## Credits and license
 
-- Mission schedule data: [doublexp.net](https://doublexp.net). Thank you for publishing it.
+- Mission schedule data until 20 December 2026: [doublexp.net](https://doublexp.net). Thank you for publishing it.
 - *Deep Rock Galactic* is a trademark of Ghost Ship Games. This is an unofficial fan project.
 - Code released under the [MIT License](LICENSE).
