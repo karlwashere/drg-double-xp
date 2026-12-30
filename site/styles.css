@@ -469,3 +469,92 @@ main > .filters:first-child { margin-top: 16px; }
   font-size: 15px; line-height: 1; cursor: pointer;
 }
 .theme-toggle:hover { color: var(--amber); border-color: var(--amber); }
+
+/* Date picker and search over the whole forecast (home page) */
+.filters:has(.forecast-control) { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 13px 10px; }
+.forecast-control { grid-column: span 2; display: grid; gap: 6px; min-width: 0; }
+.forecast-heading, .forecast-footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.forecast-heading .link-button, .forecast-footer .link-button { font: 600 12px/18px Inter, sans-serif; padding: 0; white-space: nowrap; }
+.forecast-heading .link-button[hidden] { display: none; }
+.forecast-picker, .forecast-entry { display: flex; align-items: center; min-width: 0; }
+.forecast-picker {
+  height: 39px;
+  font: 500 14px/1.2 Inter, sans-serif;
+  color: var(--text);
+  background: var(--card-raised);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.forecast-control.selected .forecast-picker, .forecast-picker:focus-within { border-color: var(--amber); }
+.forecast-entry { position: relative; flex: 1; justify-content: center; gap: 6px; height: 22px; border-inline: 1px solid var(--border); }
+.forecast-picker button {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 38px;
+  height: 36px;
+  padding: 0;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  border-radius: 7px;
+  cursor: pointer;
+}
+.forecast-picker svg, #find-missions svg {
+  width: 17px;
+  height: 17px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  pointer-events: none;
+}
+.forecast-picker button:hover:enabled { color: var(--amber); background: var(--amber-dark); }
+.forecast-picker button:disabled { opacity: 0.3; cursor: default; }
+.forecast-picker button:focus-visible { outline: 2px solid var(--amber); }
+#forecast-open { position: relative; z-index: 1; width: 28px; color: var(--amber); }
+#forecast-open:disabled { color: inherit; }
+/* The native field covers the label; it only shows while it is edited with the keyboard. */
+#forecast-day {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  min-width: 0;
+  height: 100%;
+  padding: 0 2px;
+  font: inherit;
+  text-align: center;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+#forecast-day:disabled { cursor: default; }
+#forecast-day:focus-visible { opacity: 1; outline: none; }
+.forecast-entry:has(#forecast-day:focus-visible) #forecast-open, #forecast-day:focus-visible + span { visibility: hidden; }
+#forecast-label { padding-right: 10px; pointer-events: none; }
+.forecast-footer { grid-column: 1 / -1; column-gap: 18px; border-top: 1px solid var(--border); padding-top: 10px; }
+#forecast-status { font-size: 12px; line-height: 1.45; color: var(--muted); }
+#find-missions {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 37px;
+  margin-left: auto;
+  padding: 8px 14px;
+  font-size: 13px;
+}
+#find-missions svg { width: 16px; height: 16px; stroke-width: 2.3; }
+#find-missions .icon-back, #find-missions.searching .icon-search { display: none; }
+#find-missions.searching .icon-back { display: inline; }
+
+@media (max-width: 700px) {
+  .filters:has(.forecast-control) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 600px) {
+  .forecast-footer { display: grid; grid-template-columns: 1fr auto; gap: 10px; }
+  #find-missions { grid-row: 1; grid-column: 1 / -1; width: 100%; min-height: 42px; }
+}

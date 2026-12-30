@@ -358,6 +358,41 @@ class Api(unittest.TestCase):
         self.assertEqual(api.upcoming({"mutator": "none"})["missions"], [])
         self.assertEqual(api.upcoming({"biome": "Hollow Bough", "season": "s7"})["missions"][0]["mutator"], "Double XP")
 
+    def archive(self, start, names, season="s0"):
+        db = sqlite3.connect(api.DB_PATH)
+        collect.archive_day(db, start[:10], {start: {"Biomes": {"Salt Pits": [
+            {"PrimaryObjective": "Egg Hunt", "SecondaryObjective": "x", "Length": 1, "Complexity": 1,
+             "CodeName": n, "included_in": [season], "Seed": i} for i, n in enumerate(names)]}}})
+        db.close()
+
+    def test_upcoming_day(self):
+        today = datetime.now(timezone.utc).date()
+        day, gap, last = ((today + timedelta(days=n)).isoformat() for n in (20, 21, 22))
+        self.archive(f"{day}T23:30:00Z", ["Last slot"])
+        self.archive(f"{last}T00:00:00Z", ["First slot"])
+        result = api.upcoming({"day": day})
+        self.assertEqual([m["name"] for m in result["missions"]], ["Last slot"])
+        self.assertEqual((result["known_until"], result["missing_days"]), (f"{last}T00:00:00Z", []))
+        self.assertEqual([m["name"] for m in api.upcoming({"day": last})["missions"]], ["First slot"])
+        self.assertEqual(api.upcoming({"day": gap})["missing_days"], [gap])
+        for invalid in ((today - timedelta(days=1)).isoformat(), "tomorrow"):
+            with self.assertRaises(ValueError):
+                api.upcoming({"day": invalid})
+
+    def test_matches_never_split_a_slot(self):
+        first, second = ((datetime.now(timezone.utc) + timedelta(days=n)).strftime("%Y-%m-%dT12:00:00Z") for n in (20, 21))
+        self.archive(first, ["a", "b", "c"])
+        self.archive(second, ["d"])
+        with mock.patch.object(api, "MATCHES_PER_PAGE", 2):
+            page = api.matches({"biome": "Salt Pits"})
+            self.assertEqual([m["name"] for m in page["missions"]], ["a", "b", "c"])
+            self.assertEqual((page["total"], page["after"]), (4, first))
+            page = api.matches({"biome": "Salt Pits", "after": first})
+            self.assertEqual([m["name"] for m in page["missions"]], ["d"])
+            self.assertEqual((page["total"], page["after"]), (None, None))
+        with self.assertRaises(ValueError):
+            api.matches({"after": "yesterday"})
+
     def test_ties_keep_the_source_order(self):
         past = [m["name"] for m in api.search({"period": "all", "biome": "Azure Weald"})["missions"]]
         self.assertEqual(past, ["Plain One", "Duplicitous Bottom"])  # newest first: reverse source order
@@ -366,6 +401,13 @@ class Api(unittest.TestCase):
 
     def test_current_season_deduced_from_recent_missions(self):
         self.assertEqual(api.filters({})["current_season"], "s7")
+
+    def test_current_season_once_the_forecast_has_ended(self):
+        db = sqlite3.connect(api.DB_PATH)
+        db.execute("DELETE FROM missions WHERE start > '2026-10-07'")
+        db.commit()
+        db.close()
+        self.assertEqual(api.filters({})["current_season"], "s6")
 
     def test_forced_current_season(self):
         with mock.patch.object(api, "FORCED_SEASON", "s6"):

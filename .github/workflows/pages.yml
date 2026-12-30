@@ -31,6 +31,7 @@ jobs:
           python-version: "3.12"
 
       - name: Collect the missions (yesterday and the next 14 days)
+        continue-on-error: true   # the site is still deployed with the archive while the source is down
         run: python tools/collect_static.py data/days
 
       - name: Commit the changed data

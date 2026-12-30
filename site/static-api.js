@@ -1,4 +1,4 @@
-// "static" mode (GitHub Pages): replays in JavaScript the three routes of api/api.py from the files
+// "static" mode (GitHub Pages): replays in JavaScript the routes of api/api.py from the files
 // that tools/build_static.py generates at every data update:
 //   data/index.json             months available, filter values, archive bounds;
 //   data/missions-YYYY-MM.json  the missions of one month, in a compact form (see month_file there).
@@ -6,6 +6,8 @@
 // The pages see no difference: common.js calls readStatic() instead of fetch('api/...').
 (function () {
   const PER_PAGE = 50;
+  const MATCHES_PER_PAGE = 200;
+  const DAY_MS = 86400 * 1000;
   const SLOT_MS = 30 * 60 * 1000; // a mission stays available for 30 min
   const VALIDITY_MS = 5 * 60 * 1000; // the index is not downloaded again more than once every 5 min
   const NO_MUTATOR = 'none';
@@ -67,6 +69,13 @@
     if (value === undefined) return fallback;
     if (!/^[+-]?\d+$/.test(value)) throw new Error('invalid parameter');
     return parseInt(value, 10);
+  }
+
+  // Milliseconds of a UTC day (YYYY-MM-DD) or time (YYYY-MM-DDTHH:MM:SSZ), written exactly like that.
+  function instant(value, format) {
+    const ms = format.test(value) ? Date.parse(value) : NaN;
+    if (Number.isNaN(ms) || !iso(new Date(ms)).startsWith(value)) throw new Error('invalid parameter');
+    return ms;
   }
 
   const compare = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
@@ -135,25 +144,73 @@
   async function upcoming(params) {
     const hours = Math.min(integer(params.hours, 24), 24 * 14);
     const now = Date.now();
-    const after = now - SLOT_MS;
-    const until = now + hours * 3600 * 1000;
+    let after = now - SLOT_MS;
+    let until = now + hours * 3600 * 1000;
+    let firstDay = Math.floor(now / DAY_MS) * DAY_MS;
+    if (params.day) {
+      const day = instant(params.day, /^\d{4}-\d{2}-\d{2}$/);
+      if (day < firstDay) throw new Error('invalid parameter');
+      firstDay = day;
+      after = Math.max(after, day - 1);
+      until = day + DAY_MS - 1;
+    }
     const missions = [];
-    for (const month of await monthsBetween(after, until)) {
+    const knownDays = new Set();
+    for (const month of await monthsBetween(Math.min(after, firstDay), until)) {
       const ok = matcher(params, month);
       for (const r of month.rows) {
         const t = startMs(month, r);
+        knownDays.add(Math.floor(t / DAY_MS) * DAY_MS);
         if (t > after && t <= until && ok(r)) missions.push(decode(month, r));
       }
     }
-    return { missions }; // the rows are already in the API's order: start, biome, source order
+    const { known_until: knownUntil } = await loadIndex();
+    const missingDays = [];
+    for (let day = firstDay; day <= Math.min(until, Date.parse(knownUntil)); day += DAY_MS) {
+      if (!knownDays.has(day)) missingDays.push(iso(new Date(day)).slice(0, 10));
+    }
+    // The rows are already in the API's order: start, biome, source order.
+    return { missions, known_until: knownUntil, missing_days: missingDays };
+  }
+
+  // Every match from now to the end of the forecast, by pages that never split a 30-minute slot.
+  async function matches(params) {
+    const cursor = params.after ? instant(params.after, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/) : null;
+    const after = Math.max(Date.now() - SLOT_MS, cursor === null ? -Infinity : cursor);
+    const { months: list } = await loadIndex();
+    const first = iso(new Date(after)).slice(0, 7);
+    const missions = [];
+    let total = 0;
+    let last = null; // start of the page's last mission
+    let more = false;
+    for (const { month: name } of list) {
+      if (name < first) continue;
+      const month = await loadMonth(name);
+      const ok = matcher(params, month);
+      for (const r of month.rows) {
+        const t = startMs(month, r);
+        if (t <= after || !ok(r)) continue;
+        total += 1;
+        if (missions.length >= MATCHES_PER_PAGE && t !== last) more = true;
+        if (more) {
+          if (cursor !== null) break; // the total is only counted for the first page
+          continue;
+        }
+        missions.push(decode(month, r));
+        last = t;
+      }
+      if (more && cursor !== null) break;
+    }
+    return { total: cursor === null ? total : null, missions, after: more ? iso(new Date(last)) : null };
   }
 
   // Like current_season() in api.py: the forced season, otherwise the most recent season found
-  // in the missions of the last two days and the upcoming ones.
+  // in the missions of the last two days (of the last two known days once the forecast has ended)
+  // and the upcoming ones.
   async function currentSeason(known) {
     const forced = (window.DRG_CONFIG || {}).currentSeason;
     if (forced) return forced;
-    const since = Date.now() - 2 * 86400 * 1000;
+    const since = Math.min(Date.now(), Date.parse(known) || Infinity) - 2 * DAY_MS;
     let best = -1;
     for (const month of await monthsBetween(since, Date.parse(known) || since)) {
       for (const r of month.rows) {
@@ -215,7 +272,7 @@
     };
   }
 
-  const ROUTES = { '/api/upcoming': upcoming, '/api/filters': filters, '/api/missions': search };
+  const ROUTES = { '/api/upcoming': upcoming, '/api/matches': matches, '/api/filters': filters, '/api/missions': search };
 
   window.readStatic = async function (path) {
     const url = new URL(path, 'http://local/');

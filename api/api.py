@@ -2,10 +2,13 @@
 """Read-only API on the missions database.
 
 GET /api/upcoming?hours=24&...  missions not finished yet, starting within the next N hours
+                                or, with day=YYYY-MM-DD, those of one UTC day (today or later)
+GET /api/matches?after=&...     every mission not finished yet, by pages of about 200 (whole slots);
+                                "after" is the cursor given by the previous page
 GET /api/filters                possible filter values + current season
 GET /api/missions?...&period=&page=
 
-Both mission lists accept the same filters: mission=, biome=, mutator=, warning=, length=, season=.
+The mission lists accept the same filters: mission=, biome=, mutator=, warning=, length=, season=.
 mission, biome, mutator and warning accept several values separated by commas; mutator=none and
 warning=none select the missions without a mutator / without any warning. A mission matches the
 warning filter when it has at least one of the selected warnings, or all of them with warning_mode=all.
@@ -24,6 +27,7 @@ DB_PATH = os.environ.get("DRG_DB", "/data/drg.db")
 FORCED_SEASON = os.environ.get("DRG_CURRENT_SEASON", "")
 SLOT_DURATION = timedelta(minutes=30)
 PER_PAGE = 50
+MATCHES_PER_PAGE = 200
 NO_MUTATOR = NO_WARNING = "none"
 FILTERS_CACHE_SECONDS = 300  # the filter values only change with a new collection
 
@@ -58,7 +62,7 @@ def choice(params, key):
 
 
 def filter_conditions(params):
-    """SQL conditions for the filters shared by both mission lists."""
+    """SQL conditions for the filters shared by the mission lists."""
     conditions, values = [], []
     for key in ("mission", "biome"):  # comma-separated lists
         selected = choice(params, key)
@@ -96,22 +100,61 @@ def filter_conditions(params):
 def upcoming(params):
     hours = min(int(params.get("hours", "24")), 24 * 14)
     now = datetime.now(timezone.utc)
+    after, until, first_day = iso(now - SLOT_DURATION), iso(now + timedelta(hours=hours)), now.date()
+    if params.get("day"):
+        day = datetime.strptime(params["day"], "%Y-%m-%d").replace(tzinfo=timezone.utc)
+        if day.date() < first_day or params["day"] != day.date().isoformat():
+            raise ValueError("invalid day")
+        first_day = day.date()
+        after = max(after, iso(day - timedelta(seconds=1)))
+        until = iso(day + timedelta(days=1, seconds=-1))
     conditions, values = filter_conditions(params)
     conditions = ["start > ?", "start <= ?"] + conditions
-    values = [iso(now - SLOT_DURATION), iso(now + timedelta(hours=hours))] + values
+    values = [after, until] + values
     with connection() as db:
         rows = db.execute(
             f"SELECT {COLUMNS} FROM missions WHERE {' AND '.join(conditions)} ORDER BY start, biome, id",
             values,
         ).fetchall()
-    return {"missions": [as_dict(r) for r in rows]}
+        known_until = db.execute("SELECT MAX(start) FROM missions").fetchone()[0]
+        known_days = {r[0] for r in db.execute(
+            "SELECT DISTINCT day FROM missions WHERE day BETWEEN ? AND ?", (first_day.isoformat(), until[:10]))}
+    missing_days = []
+    while known_until and first_day.isoformat() <= min(until, known_until)[:10]:
+        if first_day.isoformat() not in known_days:
+            missing_days.append(first_day.isoformat())
+        first_day += timedelta(days=1)
+    return {"missions": [as_dict(r) for r in rows], "known_until": known_until, "missing_days": missing_days}
+
+
+def matches(params):
+    after = iso(datetime.now(timezone.utc) - SLOT_DURATION)
+    cursor = params.get("after")
+    if cursor:
+        after = max(after, iso(datetime.strptime(cursor, "%Y-%m-%dT%H:%M:%SZ")))
+    conditions, values = filter_conditions(params)
+    where = " AND ".join(["start > ?"] + conditions)
+    values = [after] + values
+    total, missions, more = None, [], False
+    with connection() as db:
+        if not cursor:
+            total = db.execute(f"SELECT COUNT(*) FROM missions WHERE {where}", values).fetchone()[0]
+        for row in db.execute(f"SELECT {COLUMNS} FROM missions WHERE {where} ORDER BY start, biome, id", values):
+            if len(missions) >= MATCHES_PER_PAGE and row["start"] != missions[-1]["start"]:
+                more = True
+                break
+            missions.append(as_dict(row))
+    return {"total": total, "missions": missions, "after": missions[-1]["start"] if more else None}
 
 
 def current_season(db):
-    """Most recent season found in the missions of the last two days and the upcoming ones."""
+    """Most recent season found in the missions of the last two days (of the last two known days once
+    the forecast has ended) and the upcoming ones."""
     if FORCED_SEASON:
         return FORCED_SEASON
-    since = iso(datetime.now(timezone.utc) - timedelta(days=2))
+    now = iso(datetime.now(timezone.utc))
+    last = min(now, db.execute("SELECT MAX(start) FROM missions").fetchone()[0] or now)
+    since = iso(datetime.strptime(last, "%Y-%m-%dT%H:%M:%SZ") - timedelta(days=2))
     seasons = [r[0] for r in db.execute(
         "SELECT DISTINCT j.value FROM missions, json_each(missions.seasons) j WHERE start >= ?", (since,))]
     seasons = [s for s in seasons if s[1:].isdigit()]
@@ -167,7 +210,7 @@ def search(params):
     return {"total": total, "page": page, "per_page": PER_PAGE, "missions": [as_dict(r) for r in rows]}
 
 
-ROUTES = {"/api/upcoming": upcoming, "/api/filters": filters, "/api/missions": search}
+ROUTES = {"/api/upcoming": upcoming, "/api/matches": matches, "/api/filters": filters, "/api/missions": search}
 
 
 class Handler(BaseHTTPRequestHandler):

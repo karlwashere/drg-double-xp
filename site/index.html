@@ -81,7 +81,29 @@
       <label>Season
         <select name="season"><option value="">All</option></select>
       </label>
-      <button type="button" id="reset" class="link-button">Reset</button>
+      <div id="forecast-control" class="forecast-control">
+        <div class="forecast-heading">
+          <label for="forecast-day">Date (UTC)</label>
+          <button type="button" id="forecast-live" class="link-button" hidden>Back to live</button>
+        </div>
+        <div class="forecast-picker">
+          <button type="button" id="forecast-prev" aria-label="Previous day" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg></button>
+          <div class="forecast-entry">
+            <button type="button" id="forecast-open" aria-label="Open calendar"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 10h18M7 15h3"/></svg></button>
+            <input type="date" id="forecast-day" aria-describedby="forecast-status">
+            <span id="forecast-label" aria-hidden="true">Live</span>
+          </div>
+          <button type="button" id="forecast-next" aria-label="Next day" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
+        </div>
+      </div>
+      <div class="forecast-footer">
+        <small id="forecast-status" role="status"></small>
+        <button type="button" id="find-missions" class="button button-primary">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path class="icon-search" d="M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0Zm-2 5 6 6"/><path class="icon-back" d="M20 12H4m7-7-7 7 7 7"/></svg>
+          <span>Find all missions</span>
+        </button>
+        <button type="button" id="reset" class="link-button">Reset</button>
+      </div>
     </form>
 
     <nav class="tabs" aria-label="Views">
@@ -89,7 +111,7 @@
       <a href="history">History</a>
     </nav>
 
-    <section class="next" aria-labelledby="next-title">
+    <section id="next" class="next" aria-labelledby="next-title">
       <h1 id="next-title" class="eyebrow">Next Double XP mission</h1>
       <div id="featured" class="featured" aria-live="polite">
         <p class="loading">Loading…</p>
